@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Создатель игры — Грамматический пазл</title>
+<style>
+body { font-family: Arial, sans-serif; margin:0; padding:20px; background:#f3f3f3; color:#000; }
+h1 { text-align:center; margin-bottom:15px; }
+#creator { max-width:600px; margin:0 auto; background:#fff; padding:20px; border-radius:10px; box-shadow:0 0 10px rgba(0,0,0,0.1); }
+input, textarea { width:100%; padding:8px; margin-bottom:10px; border-radius:4px; border:1px solid #ccc; box-sizing:border-box; }
+button { padding:10px 15px; border:none; border-radius:6px; background:#4a90e2; color:white; cursor:pointer; font-size:16px; margin-right:5px; }
+#wordList { margin-top:15px; }
+.word-item { display:flex; justify-content:space-between; align-items:center; background:#f2f2f2; padding:6px 10px; border-radius:4px; margin-bottom:5px; }
+.word-item button { background:#d9534f; padding:4px 8px; font-size:14px; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<h1>Создатель игры — Грамматический пазл</h1>
+
+<div id="creator">
+
+  <input type="text" id="newWord" placeholder="Слово с пропуском (например: с_бака)">
+  <input type="text" id="newLetter" placeholder="Пропущенные буквы (например: о)">
+  <input type="file" id="imageUpload" accept="image/*">
+
+  <button onclick="addWord()">Добавить слово</button>
+
+  <h3>Массовая загрузка JSON:</h3>
+  <textarea id="jsonInput" rows="5" placeholder='[{"word":"с_бака","letter":"о"}, ...]'></textarea>
+  <button onclick="loadJSON()">Загрузить JSON</button>
+
+  <h3>Количество жизней:</h3>
+  <input type="number" id="livesInput" value="5" min="1">
+
+  <button onclick="saveGame()">Сохранить игру</button>
+
+  <div id="wordList"></div>
+</div>
+
+<script>
+let data = [];
+let imageDataURL = null;
+
+const newWordInput = document.getElementById('newWord');
+const newLetterInput = document.getElementById('newLetter');
+const imageUpload = document.getElementById('imageUpload');
+const wordListDiv = document.getElementById('wordList');
+const jsonInput = document.getElementById('jsonInput');
+const livesInput = document.getElementById('livesInput');
+
+imageUpload.onchange = function() {
+  const file = this.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => { imageDataURL = e.target.result; };
+  reader.readAsDataURL(file);
+};
+
+function addWord() {
+  const word = newWordInput.value.trim();
+  const letter = newLetterInput.value.trim();
+  if (!word || !letter) return;
+  data.push({ word, letter });
+  newWordInput.value = '';
+  newLetterInput.value = '';
+  renderWordList();
+}
+
+function loadJSON() {
+  try {
+    const arr = JSON.parse(jsonInput.value.trim());
+    if (!Array.isArray(arr)) return;
+    arr.forEach(o => { if (o.word && o.letter) data.push(o); });
+    renderWordList();
+  } catch {}
+}
+
+function renderWordList() {
+  wordListDiv.innerHTML = '';
+  data.forEach((item, i) => {
+    const div = document.createElement('div');
+    div.className = 'word-item';
+    div.innerHTML = '<span>' + (i+1) + '. ' + item.word + ' — ' + item.letter + '</span>';
+    const delBtn = document.createElement('button');
+    delBtn.textContent = 'Удалить';
+    delBtn.onclick = () => { data.splice(i,1); renderWordList(); };
+    div.appendChild(delBtn);
+    wordListDiv.appendChild(div);
+  });
+}
+
+function saveGame() {
+  if (data.length === 0) return;
+
+  const lives = Math.max(1, parseInt(livesInput.value) || 1);
+
+  const lines = [];
+  lines.push('<!DOCTYPE html>');
+  lines.push('<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">');
+  lines.push('<title>Грамматическая игра — Пазл</title>');
+  lines.push('<style>');
+  lines.push(`body{font-family:Arial,sans-serif;margin:0;padding:20px;background:#f3f3f3;color:#000;}
+  h1{text-align:center;margin-bottom:10px;}
+  #lettersColumn{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:10px;}
+  .letter{padding:10px 15px;background:#e7e7e7;border-radius:6px;cursor:pointer;font-size:20px;}
+  .selected{outline:3px solid #4a90e2;}
+  .correct{background:#b6f7b0 !important;}
+  .wrong{background:#ffb0b0 !important;}
+  #lives{text-align:center;font-size:18px;margin-bottom:10px;}
+  #puzzleContainer{width:600px;margin:20px auto;display:grid;gap:0;border:3px solid #999;}
+  canvas.puzzle-piece{border:1px solid #ccc;cursor:pointer;}
+  body.night{background:#1e1e1e;color:#ddd;}
+  body.night .letter{background:#555;color:#fff;}
+  body.night canvas.puzzle-piece.hidden-piece{background:#3a3a3a;}
+  </style></head><body>`);
+
+  lines.push('<h1>Грамматический пазл</h1>');
+  lines.push('<div id="lives"></div>');
+  lines.push('<div id="lettersColumn"></div>');
+  lines.push('<div id="puzzleContainer"></div>');
+  lines.push('<script>');
+
+  lines.push('let data = ' + JSON.stringify(data) + ';');
+  lines.push('data = data.sort(()=>Math.random()-0.5);');                   // Перемешивание при первом запуске
+  lines.push('let selectedLetter = null; let selectedLetterElement = null;');
+  lines.push('let imageURL = ' + (imageDataURL ? JSON.stringify(imageDataURL) : 'null') + ';');
+  lines.push('let lives = ' + lives + ';');
+
+  lines.push('const lettersColumn = document.getElementById("lettersColumn");');
+  lines.push('const puzzleContainer = document.getElementById("puzzleContainer");');
+  lines.push('const livesDiv = document.getElementById("lives");');
+
+  lines.push(`
+function updateLives(){ livesDiv.textContent = "❤️".repeat(lives); }
+updateLives();
+if(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) document.body.classList.add("night");
+
+function rerender(){ renderLetters(); buildPuzzle(); }
+
+function renderLetters(){
+  lettersColumn.innerHTML="";
+  const uniqueLetters=[...new Set(data.map(d=>d.letter))];
+  const shuffled=uniqueLetters.sort(()=>Math.random()-0.5);
+  shuffled.forEach(l=>{
+    const div=document.createElement("div");
+    div.className="letter";
+    div.textContent=l;
+    div.dataset.letter=l;
+    div.onclick=()=>selectLetter(div);
+    lettersColumn.appendChild(div);
+  });
+}
+
+function buildPuzzle(){
+  puzzleContainer.innerHTML="";
+  const gridSize=Math.ceil(Math.sqrt(data.length));
+  puzzleContainer.style.gridTemplateColumns="repeat("+gridSize+",1fr)";
+  const cellPx=600/gridSize;
+
+  data.forEach((item,i)=>{
+    const row=Math.floor(i/gridSize);
+    const col=i%gridSize;
+    const canvas=document.createElement("canvas");
+    canvas.width=canvas.height=cellPx;
+    canvas.className="puzzle-piece hidden-piece";
+    canvas.dataset.index=i;
+    canvas.dataset.word=item.word;
+    canvas.dataset.row=row;
+    canvas.dataset.col=col;
+    canvas.onclick=()=>selectPiece(canvas);
+
+    const ctx=canvas.getContext("2d");
+    ctx.fillStyle=document.body.classList.contains("night")?"#3a3a3a":"#fff";
+    ctx.fillRect(0,0,cellPx,cellPx);
+    ctx.fillStyle=document.body.classList.contains("night")?"#ddd":"black";
+    ctx.font="16px Arial";
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    ctx.fillText(item.word,cellPx/2,cellPx/2);
+    puzzleContainer.appendChild(canvas);
+  });
+}
+
+function selectLetter(el){
+  if(selectedLetterElement) selectedLetterElement.classList.remove("selected");
+  selectedLetter=el.dataset.letter;
+  selectedLetterElement=el;
+  el.classList.add("selected");
+}
+
+function selectPiece(piece){
+  if(!selectedLetter) return;
+  const idx=parseInt(piece.dataset.index);
+  const correct=data[idx].letter;
+
+  if(selectedLetter===correct){
+    piece.classList.remove("hidden-piece");
+
+    if(imageURL){
+      const ctx=piece.getContext("2d");
+      const img=new Image();
+      img.onload=()=>{
+        const gridSize=Math.ceil(Math.sqrt(data.length));
+        const minSide=Math.min(img.width,img.height);
+        const cellOrig=minSide/gridSize;
+        ctx.clearRect(0,0,piece.width,piece.height);
+        ctx.drawImage(img,piece.dataset.col*cellOrig,piece.dataset.row*cellOrig,cellOrig,cellOrig,0,0,piece.width,piece.height);
+      };
+      img.src=imageURL;
+    } else {
+      const ctx=piece.getContext("2d");
+      ctx.fillStyle=document.body.classList.contains("night")?"#555":"#b6f7b0";
+      ctx.fillRect(0,0,piece.width,piece.height);
+      ctx.fillStyle=document.body.classList.contains("night")?"#ddd":"black";
+      ctx.font="16px Arial";
+      ctx.textAlign="center";
+      ctx.textBaseline="middle";
+      ctx.fillText(data[idx].word,piece.width/2,piece.height/2);
+    }
+
+    selectedLetterElement.classList.add("correct");
+
+  } else {
+    lives--;
+    updateLives();
+
+    if(lives<=0){
+      lives = `+lives+`;
+      updateLives();
+      data = data.sort(()=>Math.random()-0.5);
+      rerender();
+    } else {
+      selectedLetterElement.classList.add("wrong");
+      setTimeout(()=>selectedLetterElement.classList.remove("wrong"),500);
+    }
+  }
+
+  selectedLetterElement.classList.remove("selected");
+  selectedLetter=null;
+  selectedLetterElement=null;
+}
+
+rerender();
+`);
+
+  lines.push('<\/script></body></html>');
+
+  const blob = new Blob([lines.join("\n")], { type:'text/html' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'game.html';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
